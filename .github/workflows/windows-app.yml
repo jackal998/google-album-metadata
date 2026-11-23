@@ -1,0 +1,79 @@
+name: Windows app
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["app-v*"]
+  pull_request:
+    paths:
+      - "packaging/**"
+      - "galbum/gui.py"
+      - ".github/workflows/windows-app.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyinstaller
+
+      - name: Unit tests
+        run: |
+          pip install pytest
+          pytest tests/unit -q
+
+      - name: Build app
+        run: >
+          pyinstaller --noconfirm --windowed --onedir --name galbum
+          --collect-all timezonefinder --collect-data tzdata
+          packaging/galbum_app.py
+
+      - name: Bundle ExifTool
+        shell: pwsh
+        run: |
+          $ver = (Invoke-WebRequest -UseBasicParsing https://exiftool.org/ver.txt).Content.Trim()
+          Write-Host "ExifTool $ver"
+          $zip = "$env:RUNNER_TEMP\exiftool.zip"
+          try {
+            Invoke-WebRequest -UseBasicParsing "https://exiftool.org/exiftool-${ver}_64.zip" -OutFile $zip
+          } catch {
+            Invoke-WebRequest -UseBasicParsing -UserAgent "curl/8" "https://sourceforge.net/projects/exiftool/files/exiftool-${ver}_64.zip/download" -OutFile $zip
+          }
+          $x = "$env:RUNNER_TEMP\exiftool"
+          Expand-Archive $zip -DestinationPath $x
+          $exe = Get-ChildItem $x -Recurse -Filter "exiftool(-k).exe" | Select-Object -First 1
+          $dest = "dist\galbum\exiftool"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Copy-Item $exe.FullName "$dest\exiftool.exe"
+          Copy-Item (Join-Path $exe.DirectoryName "exiftool_files") $dest -Recurse
+          & "$dest\exiftool.exe" -ver
+
+      - name: Smoke test (bundled exiftool is found and runs)
+        shell: pwsh
+        run: |
+          $py = (Get-Command python).Source
+          $env:PATH = "C:\Windows\System32"  # make sure a system exiftool can't mask a broken bundle
+          & $py -c "import sys, pathlib; sys.frozen=True; sys._MEIPASS=r'dist\galbum\_internal'; sys.executable=str(pathlib.Path(r'dist\galbum\galbum.exe').resolve()); from galbum.exiftool import exiftool_cmd; import subprocess; c=exiftool_cmd(); print(c); print(subprocess.run([c,'-ver'],capture_output=True,text=True,check=True).stdout)"
+
+      - name: Package
+        shell: pwsh
+        run: |
+          Copy-Item LICENSE dist\galbum\LICENSE.txt
+          Copy-Item packaging\THIRD_PARTY_NOTICES.txt dist\galbum\
+          Copy-Item "packaging\READ ME FIRST.txt" dist\galbum\
+          Compress-Archive dist\galbum galbum-app-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: galbum-app-windows
+          path: galbum-app-windows.zip
+          retention-days: 30

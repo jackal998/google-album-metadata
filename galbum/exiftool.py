@@ -1,10 +1,35 @@
 import json
+import os
 import subprocess
+import sys
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .models import ParsedMetadata
+
+
+def exiftool_cmd() -> str:
+    """Return the exiftool executable to run.
+
+    Resolution order:
+      1. ``GALBUM_EXIFTOOL`` environment variable (explicit override).
+      2. An ``exiftool/exiftool.exe`` (or ``exiftool/exiftool``) bundled beside
+         the frozen app — set when galbum is packaged with PyInstaller, so the
+         Windows app works without the user installing anything.
+      3. ``exiftool`` on ``PATH`` (the normal CLI install).
+    """
+    override = os.environ.get("GALBUM_EXIFTOOL")
+    if override:
+        return override
+    if getattr(sys, "frozen", False):
+        roots = [Path(getattr(sys, "_MEIPASS", "")), Path(sys.executable).parent]
+        for root in roots:
+            for name in ("exiftool.exe", "exiftool"):
+                candidate = root / "exiftool" / name
+                if candidate.is_file():
+                    return str(candidate)
+    return "exiftool"
 
 
 def _to_utc_str(dt_str: str) -> str:
@@ -37,7 +62,7 @@ class ExiftoolProcess:
 
     def __init__(self):
         self.proc = subprocess.Popen(
-            ["exiftool", "-stay_open", "True", "-@", "-"],
+            [exiftool_cmd(), "-stay_open", "True", "-@", "-"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

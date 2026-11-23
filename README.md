@@ -6,6 +6,20 @@ When you export your library via Google Takeout, every photo and video comes wit
 
 ---
 
+## Desktop app (Windows)
+
+Not comfortable with Python and the command line? `galbum` also has a desktop
+app: pick your Takeout folder, press **Start**. ExifTool is bundled, so there
+is nothing else to install.
+
+- Run it from source: `pip install -r requirements.txt`, then `python -m galbum.gui`
+  (needs ExifTool on `PATH`, as for the CLI).
+- A ready-to-run Windows build (`galbum.exe` + bundled ExifTool) is produced by
+  [`.github/workflows/windows-app.yml`](.github/workflows/windows-app.yml) —
+  see [`packaging/README.md`](packaging/README.md) to build it yourself.
+
+---
+
 ## Compatibility
 
 - **Operating systems:** Windows 10 / 11, macOS, Linux. Most heavily exercised on Windows 10/11 against Takeouts of 13,000+ files.

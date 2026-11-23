@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from .constants import TEST_FOLDER_NAME
-from .exiftool import ExiftoolProcess
+from .exiftool import ExiftoolProcess, exiftool_cmd
 from .metadata_parser import _TZ_FINDER
 from .processor import process_folder
 from .scanner import load_retry_files
@@ -77,6 +77,10 @@ def setup_logging(log_path: Path):
     logging.getLogger().handlers[1].setLevel(logging.INFO)
 
 
+class SyncError(Exception):
+    """A fatal problem that stops a sync before or during the run."""
+
+
 def check_exiftool() -> bool:
     if _TZ_FINDER:
         logging.info("timezonefinder active — timestamps will use local timezone from GPS")
@@ -84,13 +88,13 @@ def check_exiftool() -> bool:
         logging.info("timezonefinder not installed — timestamps will use UTC "
                      "(run: pip install timezonefinder to enable local timezone)")
     try:
-        result = subprocess.run(["exiftool", "-ver"], capture_output=True, text=True)
+        result = subprocess.run([exiftool_cmd(), "-ver"], capture_output=True, text=True)
         ver = result.stdout.strip()
         logging.info("exiftool version: %s", ver)
         return True
     except FileNotFoundError:
-        print("ERROR: exiftool not found on PATH.")
-        print("Install from https://exiftool.org/ and ensure it is in your PATH.")
+        logging.error("exiftool not found on PATH. "
+                      "Install from https://exiftool.org/ and ensure it is in your PATH.")
         return False
 
 
@@ -103,28 +107,31 @@ def get_album_folders(root: Path, args) -> list:
     return sorted(f for f in root.iterdir() if f.is_dir() and f.name not in excludes)
 
 
-def _cmd_sync(args):
+def sync(args, out_dir: Path) -> dict:
+    """Run a sync with parsed ``args``; write orphans.txt / failures.txt to ``out_dir``.
+
+    Returns ``{"orphans": [...], "failures": [...]}``. Raises :class:`SyncError`
+    on a fatal problem (exiftool missing, named folder missing). Shared by the
+    CLI and the desktop app.
+    """
     root = (args.path or Path.cwd()).resolve()
-    setup_logging(args.log)
 
     logging.info("=" * 60)
     logging.info("galbum starting. root=%s dry_run=%s force=%s",
                  root, args.dry_run, args.force)
 
     if not check_exiftool():
-        sys.exit(1)
+        raise SyncError("exiftool not found")
 
-    # Output files (orphans.txt / failures.txt) land in the working directory
-    cwd = Path.cwd()
     orphan_list = []
     fail_list = []
 
     with ExiftoolProcess() as et:
         if args.retry_failures:
-            retry_map = load_retry_files(cwd / "failures.txt")
+            retry_map = load_retry_files(out_dir / "failures.txt")
             if not retry_map:
                 logging.info("No retryable files found. Exiting.")
-                return
+                return {"orphans": [], "failures": []}
             logging.info("Retrying %d file(s) across %d folder(s)",
                          sum(len(v) for v in retry_map.values()), len(retry_map))
             for folder, file_set in sorted(retry_map.items()):
@@ -136,7 +143,7 @@ def _cmd_sync(args):
             if missing:
                 for f in missing:
                     logging.error("Folder not found: %s", f)
-                sys.exit(1)
+                raise SyncError(f"folder not found: {missing[0]}")
             if not folders:
                 # Check whether root itself is an album (contains media files directly)
                 from .constants import MEDIA_EXTENSIONS
@@ -159,16 +166,26 @@ def _cmd_sync(args):
                 process_folder(folder, args, et, logging.getLogger(), orphan_list, fail_list)
 
     if orphan_list:
-        orphan_path = cwd / "orphans.txt"
+        orphan_path = out_dir / "orphans.txt"
         orphan_path.write_text("\n".join(orphan_list) + "\n", encoding="utf-8")
         logging.info("Orphan list written to: %s (%d files)", orphan_path, len(orphan_list))
 
     if fail_list:
-        fail_path = cwd / "failures.txt"
+        fail_path = out_dir / "failures.txt"
         fail_path.write_text("\n".join(fail_list) + "\n", encoding="utf-8")
         logging.info("Failure list written to: %s (%d files)", fail_path, len(fail_list))
 
     logging.info("galbum done.")
+    return {"orphans": orphan_list, "failures": fail_list}
+
+
+def _cmd_sync(args):
+    setup_logging(args.log)
+    # Output files (orphans.txt / failures.txt) land in the working directory
+    try:
+        sync(args, Path.cwd())
+    except SyncError:
+        sys.exit(1)
 
 
 def main():

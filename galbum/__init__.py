@@ -1,3 +1,5 @@
+__version__ = "0.2.0"
+
 from .constants import (
     COMPANION_PHOTO_EXTS,
     DUPE_RE,

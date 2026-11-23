@@ -1,0 +1,18 @@
+galbum — put your Google Photos dates and locations back into your files
+========================================================================
+
+1. Extract every Google Takeout zip into ONE folder (keep the .json files!).
+2. Double-click galbum.exe (keep it inside this folder - it needs the
+   "_internal" and "exiftool" folders next to it).
+3. Click "Browse…", choose the folder that contains your album folders
+   (usually ...\Takeout\Google Photos), and click Start.
+
+Tip: tick "Preview only" first to see what will change without touching files.
+"Keep backup copies" leaves an untouched *_original copy of every changed file.
+
+Files that had no matching .json are listed in orphans.txt; files that could
+not be written are listed in failures.txt (both in the folder you chose).
+A full log is in galbum.log.
+
+Windows SmartScreen may warn the first time because the app is not code-signed:
+click "More info" then "Run anyway".
